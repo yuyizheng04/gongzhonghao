@@ -1,0 +1,10 @@
+node_modules/
+/文章库/
+/MDNice-*/
+/*-MDNice.md
+/*.png
+/高二技术卷封面/*.png
+/高二技术卷封面/*.svg
+.env
+.env.*
+*.log

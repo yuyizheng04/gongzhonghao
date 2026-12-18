@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾页 · 公众号素材库</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/clean.js"></script><script defer src="/marked.js"></script>
+<script defer src="/convert.js"></script><script defer src="/qr.js"></script>
+<script defer src="/app.js"></script>
+<script defer src="/watermark.js"></script>
+</head>
+<body>
+<header>
+<div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#146951"/><path d="M8 10l10 4v14L8 24zm12 4 9-4v14l-9 4z" fill="#fff"/><path d="M13 6l10 4-5 2-10-4z" fill="#ade5af"/></svg>拾页<span>公众号素材库</span></div>
+<div class="tools"><small class="local">本机存储</small><button id="help">使用指南</button><button class="primary import">＋ 批量导入</button></div>
+</header>
+<main>
+<aside>
+<div class="filters">
+<div class="row listHead"><h2>全部文章 <small id="count"></small></h2><button id="manage">批量清除</button><button id="reset">重置</button></div>
+<input id="query" type="search" placeholder="搜索标题、作者或公众号" aria-label="关键词">
+<div class="row"><select id="account" aria-label="公众号"></select><select id="state" aria-label="状态"><option value="">全部状态</option><option>未编辑</option><option>已编辑</option><option>已发布</option></select></div>
+<div class="row"><input type="month" id="month" aria-label="按月份筛选"><button id="order">日期 ↓</button></div>
+</div>
+<nav id="list"></nav>
+</aside>
+<section id="empty" hidden>
+<div class="art"><i></i><i></i><i></i></div>
+<h1>把公众号文章收进本地素材库</h1>
+<p>原文保留排版，编辑稿随时修改。<br>从下载文件夹开始，或粘贴多条公开文章链接。</p>
+<div class="tools"><button class="primary import">＋ 批量导入</button><button id="how">查看下载方法</button></div>
+</section>
+<section id="desk" hidden>
+<div class="heading">
+<div class="row"><h1 id="title"></h1><button id="details">文章信息</button></div>
+<div class="row"><small id="meta"></small><span id="saved" role="status"></span>
+<select id="status" aria-label="文章状态"><option>未编辑</option><option>已编辑</option><option>已发布</option></select></div>
+</div>
+<div class="split">
+<article>
+<div class="bar"><strong>原文</strong><small id="pics"></small><button id="rich">复制原排版</button></div>
+<iframe id="original" title="原文预览" sandbox=""></iframe>
+</article>
+<article>
+<div class="bar editBar"><div class="switch"><button class="on" id="edit">编辑稿</button><button id="view">预览</button></div>
+<button id="imageFolder" title="按正文顺序从 01 编号，优先打开去水印后的图片"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 18V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v3M3 19l3-8h17l-3 8z"/></svg>打开图片路径</button>
+<button id="undo" title="撤销上次清理、去水印或重置" disabled>撤销</button><button id="watermark">去水印</button><button id="clean">清理</button><button id="restore">重置</button></div>
+<textarea id="draft" spellcheck="false" aria-label="Markdown 编辑稿"></textarea>
+<iframe id="render" title="编辑稿预览" sandbox="" hidden></iframe>
+<div id="pageImages" role="region" aria-label="编辑稿图片预览" tabindex="0" hidden></div>
+</article>
+</div>
+<footer><small id="words"></small><button id="export">导出 .md</button><button id="formatted">复制编辑稿富文本</button><button id="copy">复制本地 Markdown</button><button id="nice" class="primary">复制到 MDNice</button><a href="https://editor.mdnice.com/" target="_blank" rel="noreferrer">打开 MDNice ↗</a></footer>
+</section>
+</main>
+<dialog id="niceDialog">
+<div class="row"><h2>复制到 MDNice</h2><button class="close">关闭</button></div>
+<p id="niceCount"></p>
+<div id="niceSetup">
+<h3>1　按正文顺序准备图片</h3>
+<p>网页无法读取本地图片。拾页会把待上传的图片按顺序编号，保存在本机。</p>
+<button id="nicePrepare">生成待上传文件夹</button>
+<div id="niceFolderBox" hidden><input id="niceFolder" readonly aria-label="图片文件夹路径"><button id="nicePath">复制文件夹路径</button></div>
+<h3>2　上传到自带图床</h3>
+<p>在 <a href="https://editor.mdnice.com/" target="_blank" rel="noreferrer">MDNice ↗</a> 的空白草稿中选择「格式 → 图片」，确认图床为 mdnice，再选择文件夹里的图片并确认上传。</p>
+<h3>3　粘贴上传后生成的源码</h3>
+<p>从 MDNice 左侧复制图片代码到下方。拾页只读取其中的图床链接，按图片内容匹配页序，不会改动本地编辑稿。</p>
+<textarea id="niceInput" placeholder="粘贴含有 https://files.mdnice.com/ 的图片代码" aria-label="MDNice 图片代码"></textarea>
+<button id="niceMatch">匹配图片</button>
+</div>
+<p id="niceState" role="status"></p>
+<button id="niceCopy" class="primary" hidden>复制带图 Markdown</button>
+</dialog>
+<dialog id="manager" aria-labelledby="manageTitle">
+<div class="row"><h2 id="manageTitle">批量清除</h2><button id="switchTrash">回收站</button><button class="close">关闭</button></div>
+<p id="manageHint"></p>
+<div class="row pickTools">
+  <label><input type="checkbox" id="pickAll"> 全选 <span id="pickTotal"></span></label>
+  <button id="pickUnknown">选中未分类且未编辑</button>
+</div>
+<div id="pickList"></div>
+<p id="manageError" role="alert" hidden></p>
+<div class="row pickFoot"><span id="picked" role="status"></span><button id="movePicked" disabled>移入回收站</button></div>
+</dialog>
+<dialog id="importer">
+<div class="row"><h2>批量导入</h2><button class="close">关闭</button></div>
+<p>请选择下载器导出的文章文件夹，避免选择拾页程序目录或「文章库」。同名 HTML 和 Markdown 会配对，重复文章将跳过。</p>
+<label>公众号名称（未识别时使用）<input id="fallback" placeholder="例如：数字电路笔记"></label>
+<div class="drop"><button id="folder" class="primary">选择文件夹</button> <button id="files">选择多个文件</button></div>
+<input type="file" id="dir" webkitdirectory multiple hidden>
+<input type="file" id="multi" accept=".html,.htm,.md,.markdown,image/*" multiple hidden>
+<details><summary>用公开文章链接导入</summary>
+<p>每行一条 mp.weixin.qq.com/s 链接。只读取公开正文，遇到微信验证请改用文件导入。</p>
+<textarea id="links" placeholder="https://mp.weixin.qq.com/s/…"></textarea>
+<div class="row"><button id="fetch" class="primary">导入链接</button><a id="openSource" target="_blank" rel="noreferrer">打开首条原文 ↗</a></div>
+<p>提示：在浏览器打开正文后，用 Ctrl+S 保存为「网页，全部」，再导入包含网页和配套资源的文件夹。</p></details>
+<details><summary>从浏览器粘贴图文</summary>
+<p>在浏览器中选中原文并复制，然后在下方粘贴。若图片未被复制，请改用完整网页文件。</p>
+<input id="clipTitle" placeholder="文章标题" required>
+<input id="clipUrl" type="url" placeholder="原文链接（选填）">
+<textarea id="clip" placeholder="在此按 Ctrl+V 粘贴正文"></textarea>
+<button id="paste" class="primary">导入剪贴板内容</button></details>
+<div id="progress" role="status"></div><button id="stop" hidden>完成当前文章后停止</button>
+</dialog>
+<dialog id="guide">
+<div class="row"><h2>使用指南</h2><button class="close">关闭</button></div>
+<h3>01　按公众号收集</h3>
+<p>在 <a href="https://github.com/qiye45/wechatDownload/releases/tag/5.0" target="_blank" rel="noreferrer">wechatDownload 发布页 ↗</a> 查看下载说明。将一篇文章链接粘贴到下载器，获取公众号 ID，按提示在微信中操作，按时间或关键词筛选，保存 HTML、Markdown 和图片。登录凭据请勿分享。</p>
+<h3>02　存档与编辑</h3>
+<p>误导入时，在左侧筛选后点「批量清除」，勾选文章并确认移入回收站。需要找回时，点「批量清除 → 回收站」，勾选后恢复。原文件和图片会保留。</p>
+<p>按公众号选择导出文件夹。仅有 HTML 时自动生成 Markdown。原件、初稿、编辑稿和图片保存在启动文件旁的「文章库」目录，请整目录备份。清理前可逐条确认，原件保留。</p>
+<p>点「打开图片路径」可查看按正文顺序从 01 编号的图片。已去水印时只显示处理过的图片，未去水印时显示编辑稿中的全部本地图片。</p>
+<h3>03　选择排版方式</h3>
+<p>保留样式时选「复制原排版」。在 MDNice 排版时选「复制到 MDNice」，首次按提示上传图片并匹配链接，再把带图稿粘贴到编辑器。普通本地 Markdown 只引用本机图片。</p>
+<p>本地图片不能直接跨站使用，发布前请重新上传并在手机预览。复杂样式、动图和组件可能变化。请确认转载授权，发布后手动标记状态。</p>
+</dialog>
+<dialog id="info"><form id="metaForm">
+<div class="row"><h2>文章信息</h2><button class="close" type="button">关闭</button></div>
+<label>标题<input name="title" required></label><label>公众号<input name="account" required></label>
+<label>作者<input name="author"></label><label>发布日期<input name="date" type="date"></label>
+<label>原文链接<input name="url" type="url" pattern="https://.*"></label>
+<p id="location"></p><button class="primary">保存信息</button></form></dialog>
+<dialog id="review"><div class="row"><h2>检查编辑稿</h2><button class="close">取消</button></div>
+<p>勾选要移除的推广行和二维码。只会修改编辑稿。</p><div id="candidates"></div><button class="primary" id="apply">移除所选</button></dialog>
+<dialog id="wm" aria-labelledby="wmTitle">
+  <div class="row"><h2 id="wmTitle">图片去水印</h2><button id="wmClose" class="close">关闭</button></div>
+  <div class="wm-layout">
+    <div class="wm-left">
+      <div class="row"><button id="wmPrev" aria-label="上一张">←</button><strong id="wmPage"></strong><button id="wmNext" aria-label="下一张">→</button></div>
+      <div class="wm-stage"><canvas id="wmCanvas" aria-label="在原图上拖动框选水印区域"></canvas></div>
+      <small>在图片上拖动框选。所有勾选图片使用同一比例的选区。</small>
+    </div>
+    <div class="wm-right">
+      <div class="row"><strong>局部对比</strong><button id="wmPreset">右下角预设</button></div>
+      <div class="wm-comparison">
+        <div><small>处理前</small><canvas id="wmBefore"></canvas></div>
+        <div><small>处理后</small><canvas id="wmAfter"></canvas></div>
+      </div>
+      <div class="row"><label for="wmMethod">处理方式</label><select id="wmMethod"><option value="gray">清除浅灰色 · 保留深色文字</option><option value="white">整块填白 · 覆盖选区内容</option></select></div>
+      <label id="wmRange">灰度阈值 <output id="wmValue">145</output><input type="range" id="wmThreshold" min="60" max="220" value="145"></label>
+      <div class="row"><strong id="wmCount">选择图片</strong><div><button id="wmSingle">仅当前</button> <button id="wmAll">全选</button></div></div>
+      <div id="wmPages" aria-label="选择要处理的图片"></div>
+      <small>点击编号预览，勾选要处理的图片。仅适用于白底静态图，请核对页码和正文。</small>
+    </div>
+  </div>
+  <div class="row wm-bottom"><span id="wmStatus" role="status">原图保留，处理结果仅用于编辑稿。</span><button id="wmRestore" hidden>还原所选原图</button><button id="wmApply" class="primary">应用到编辑稿</button></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

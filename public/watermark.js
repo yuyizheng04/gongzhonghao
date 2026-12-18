@@ -1,0 +1,230 @@
+'use strict'
+
+// The page image, the magnified comparison and the saved PNG use the same
+// source-pixel coordinates. Keep normalized coordinates between pages.
+;(()=>{
+  const dialog=$('wm'),canvas=$('wmCanvas'),status=$('wmStatus')
+  const preset={x0:.572,y0:.960,x1:.979,y1:.986}
+  let pages=[],index=0,photo,area,anchor,request=0,running=false
+  const selected=()=>pages.filter(p=>p.checked)
+  const note='原图保留。处理后点「打开图片路径」查看从 01 编号的图片。'
+  function bounds(img){
+    const w=img.naturalWidth,h=img.naturalHeight
+    const x=Math.min(w-1,Math.round(w*area.x0)),y=Math.min(h-1,Math.round(h*area.y0))
+    return {x,y,width:Math.max(1,Math.round(w*area.x1)-x),height:Math.max(1,Math.round(h*area.y1)-y)}
+  }
+  function clean(ctx,x,y,w,h){
+    if($('wmMethod').value==='white'){
+      ctx.fillStyle='#fff'
+      ctx.fillRect(x,y,w,h)
+      return
+    }
+    const data=ctx.getImageData(x,y,w,h),rgba=data.data,threshold=Number($('wmThreshold').value)
+    for(let i=0;i<rgba.length;i+=4){
+      const r=rgba[i],g=rgba[i+1],b=rgba[i+2],lo=Math.min(r,g,b)
+      if(lo>=threshold&&Math.max(r,g,b)-lo<=14)rgba[i]=rgba[i+1]=rgba[i+2]=255
+    }
+    ctx.putImageData(data,x,y)
+  }
+  function draw(){
+    if(!photo)return
+    const {x,y,width,height}=bounds(photo),ctx=canvas.getContext('2d')
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+    ctx.drawImage(photo,0,0)
+    ctx.lineWidth=Math.max(1,2*canvas.width/canvas.clientWidth)
+    ctx.fillStyle='rgba(4,126,85,0.12)'
+    ctx.strokeStyle='#087953'
+    ctx.fillRect(x,y,width,height)
+    ctx.strokeRect(x,y,width,height)
+    const pad=Math.max(6,Math.floor(width*.055))
+    const left=Math.max(0,x-pad),top=Math.max(0,y-pad)
+    for(const id of ['wmBefore','wmAfter']){
+      const crop=$(id)
+      crop.width=Math.min(canvas.width,x+width+pad)-left
+      crop.height=Math.min(canvas.height,y+height+pad)-top
+      const c=crop.getContext('2d')
+      c.drawImage(photo,-left,-top)
+      if(id==='wmAfter')clean(c,x-left,y-top,width,height)
+    }
+    $('wmValue').value=$('wmThreshold').value
+    $('wmRange').hidden=$('wmMethod').value==='white'
+  }
+  async function load(src){
+    const img=new Image()
+    img.src='/'+src
+    await img.decode()
+    if(img.naturalWidth*img.naturalHeight>24000000||Math.max(img.naturalWidth,img.naturalHeight)>16384)
+      throw Error('图片尺寸过大，请取消勾选该图')
+    return img
+  }
+  function update(){
+    const picks=selected()
+    $('wmCount').textContent='已选 '+picks.length+' / '+pages.length+' 张'
+    $('wmApply').disabled=!picks.length||!photo||running
+    $('wmRestore').hidden=!picks.some(p=>current.imageSources?.[p.src])
+    $('wmPrev').disabled=index===0
+    $('wmNext').disabled=index===pages.length-1
+    pages.forEach((p,i)=>{
+      p.box.checked=p.checked
+      p.box.parentNode.classList.toggle('selected',i===index)
+    })
+  }
+  async function show(i){
+    if(running||!pages[i])return
+    const ticket=++request
+    if(pages[index].checked&&selected().length===1){
+      pages[index].checked=false
+      pages[i].checked=true
+    }
+    index=i
+    anchor=null
+    photo=null
+    update()
+    for(const c of [canvas,$('wmBefore'),$('wmAfter')])c.width=1
+    $('wmPage').textContent='第 '+(i+1)+' 张'
+    status.textContent='正在读取图片…'
+    try{
+      const img=await load(pages[i].src)
+      if(ticket!==request)return
+      photo=img
+      canvas.width=img.naturalWidth
+      canvas.height=img.naturalHeight
+      $('wmPage').textContent+='　'+canvas.width+' × '+canvas.height
+      status.textContent=note
+      draw()
+      update()
+    }catch(e){if(ticket===request)status.textContent='图片无法预览。'+e.message}
+  }
+  function point(e){
+    const r=canvas.getBoundingClientRect()
+    const clamp=v=>Math.max(0,Math.min(1,v))
+    return {x:clamp((e.clientX-r.left)/r.width),y:clamp((e.clientY-r.top)/r.height)}
+  }
+  canvas.onpointerdown=e=>{
+    if(!photo||running||e.button!==0||!e.isPrimary)return
+    canvas.setPointerCapture(e.pointerId)
+    anchor=point(e)
+  }
+  canvas.onpointermove=e=>{
+    if(!anchor||!e.isPrimary)return
+    const {x,y}=point(e)
+    if(Math.abs(x-anchor.x)*canvas.width<2||Math.abs(y-anchor.y)*canvas.height<2)return
+    area={x0:Math.min(anchor.x,x),y0:Math.min(anchor.y,y),x1:Math.max(anchor.x,x),y1:Math.max(anchor.y,y)}
+    draw()
+  }
+  canvas.onpointerup=e=>{canvas.onpointermove(e);anchor=null}
+  canvas.onpointercancel=()=>{anchor=null}
+  $('wmPrev').onclick=()=>show(index-1)
+  $('wmNext').onclick=()=>show(index+1)
+  $('wmSingle').onclick=()=>{pages.forEach((p,i)=>p.checked=i===index);update()}
+  $('wmAll').onclick=()=>{pages.forEach(p=>p.checked=true);update()}
+  $('wmPreset').onclick=()=>{area=preset;draw()}
+  $('wmMethod').onchange=$('wmThreshold').oninput=draw
+  $('watermark').onclick=()=>{
+    const draft=current.draft
+    pages=[]
+    for(const match of draft.matchAll(mdImage)){
+      const src=match[2]
+      if(!localImg.test(src)||!/\.(png|jpg|bmp)$/.test(src))continue
+      const start=match.index+match[1].length
+      pages.push({src,start,end:start+src.length})
+    }
+    if(!pages.length){toast('编辑稿中未找到本地 PNG、JPG 或 BMP 图片。');return}
+    index=0
+    if(!$('draft').hidden&&$('draft').selectionStart>0){
+      const at=pages.findIndex(p=>p.end>=$('draft').selectionStart)
+      if(at>=0)index=at
+    }
+    $('wmPages').replaceChildren()
+    pages.forEach((p,i)=>{
+      const entry=el('div',''),box=el('input',''),button=el('button',String(i+1).padStart(2,'0'))
+      box.type='checkbox'
+      box.setAttribute('aria-label','选择第 '+(i+1)+' 张')
+      button.title='预览第 '+(i+1)+' 张'
+      p.box=box
+      p.checked=i===index
+      box.onchange=()=>{p.checked=box.checked;update()}
+      button.onclick=()=>show(i)
+      entry.append(box,button)
+      $('wmPages').append(entry)
+    })
+    $('wmMethod').value='gray'
+    $('wmThreshold').value='145'
+    area=preset
+    dialog.showModal()
+    show(index)
+  }
+  dialog.oncancel=e=>{if(running)e.preventDefault()}
+  dialog.onclose=()=>{request++;photo=null;pages=[];canvas.width=1}
+  async function output(img){
+    const c=document.createElement('canvas')
+    c.width=img.naturalWidth
+    c.height=img.naturalHeight
+    const ctx=c.getContext('2d')
+    ctx.drawImage(img,0,0)
+    const {x,y,width,height}=bounds(img)
+    clean(ctx,x,y,width,height)
+    const png=await new Promise(resolve=>c.toBlob(resolve,'image/png'))
+    c.width=1
+    if(!png||png.size>24*1024*1024)throw Error('图片生成失败或超过 24 MB')
+    return (await api('image',png)).src
+  }
+  async function apply(restore){
+    const picks=selected()
+    if(running||!picks.length)return
+    const sources={...current.imageSources},outputs=new Map()
+    const before=current.draft
+    running=true
+    dialog.setAttribute('aria-busy','true')
+    dialog.querySelectorAll('button,input,select').forEach(n=>n.disabled=true)
+    let changedCount=0
+    try{
+      if(!await flush())throw Error('请先解决编辑稿保存冲突')
+      for(const [i,{src}] of picks.entries()){
+        status.textContent='正在处理 '+(i+1)+' / '+picks.length+' 张…'
+        if(outputs.has(src))continue
+        const result=restore?sources[src]||src:await output(await load(src))
+        outputs.set(src,result)
+        if(!restore&&result!==src)sources[result]=sources[src]||src
+      }
+      let draft=before
+      for(const {start,end,src} of picks.reverse()){
+        const result=outputs.get(src)
+        if(result===src)continue
+        draft=draft.slice(0,start)+result+draft.slice(end)
+        changedCount++
+      }
+      if(!changedCount){status.textContent='所选图片没有变化，请检查选区和阈值。';return}
+      current.imageSources=sources
+      replaceDraft(draft,false)
+      const saved=await flush()
+      let message='已'+(restore?'还原':'处理')+changedCount+' 张图片，可点击「撤销」。'
+      if(saved&&(!restore||Object.keys(sources).some(src=>draft.includes(src)))){
+        try{
+          const result=await imageFolder(current,false)
+          if(result.processed)message+=' 去水印图片共 '+result.count+' 张，已从 01 编号。'
+        }catch(e){message='编辑稿已保存，但图片编号失败。请点「打开图片路径」重试。'+e.message}
+      }
+      dialog.close()
+      // Finish dismissing the modal before switching the preview surface.
+      const article=current
+      requestAnimationFrame(()=>{
+        if(current!==article||current.draft!==draft)return
+        try{mode(true)}catch(e){
+          console.error(e)
+          mode(false)
+          toast('预览未能加载，已保留编辑稿。请重新点击预览。')
+        }
+      })
+      if(saved)toast(message)
+    }catch(e){status.textContent='未应用。'+e.message}
+    finally{
+      running=false
+      dialog.removeAttribute('aria-busy')
+      dialog.querySelectorAll('button,input,select').forEach(n=>n.disabled=false)
+      update()
+    }
+  }
+  $('wmApply').onclick=()=>apply(false)
+  $('wmRestore').onclick=()=>apply(true)
+})()
