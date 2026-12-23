@@ -5,13 +5,61 @@
 ;(()=>{
   const dialog=$('wm'),canvas=$('wmCanvas'),status=$('wmStatus')
   const preset={x0:.572,y0:.960,x1:.979,y1:.986}
+  const landscape={x0:.61,y0:.918,x1:.978,y1:.974}
+  const inputSrc=src=>$('wmOriginal').checked&&current.imageSources?.[src]||src
   let pages=[],index=0,photo,area,anchor,request=0,running=false
   const selected=()=>pages.filter(p=>p.checked)
   const note='原图保留。处理后点「打开图片路径」查看从 01 编号的图片。'
   function bounds(img){
     const w=img.naturalWidth,h=img.naturalHeight
-    const x=Math.min(w-1,Math.round(w*area.x0)),y=Math.min(h-1,Math.round(h*area.y0))
-    return {x,y,width:Math.max(1,Math.round(w*area.x1)-x),height:Math.max(1,Math.round(h*area.y1)-y)}
+    const box=area||(w>h?landscape:preset)
+    const x=Math.min(w-1,Math.round(w*box.x0)),y=Math.min(h-1,Math.round(h*box.y0))
+    return {x,y,width:Math.max(1,Math.round(w*box.x1)-x),height:Math.max(1,Math.round(h*box.y1)-y)}
+  }
+  const radius=w=>Math.min(80,Math.max(12,Math.round(w*.17)))
+  // Estimate each scanline separately so horizontal table borders stay sharp.
+  function repair(ctx,x,y,w,h,threshold){
+    const r=radius(w),left=Math.max(0,x-r),top=Math.max(0,y-1)
+    const stride=Math.min(ctx.canvas.width,x+w+r)-left
+    const rows=Math.min(ctx.canvas.height,y+h+1)-top
+    const patch=ctx.getImageData(left,top,stride,rows),pixels=patch.data
+    const hist=new Int32Array(256),sums=new Int32Array(768)
+    const luma=i=>(pixels[i]+2*pixels[i+1]+pixels[i+2])>>2
+    for(let row=y-top;row<y-top+h;row++){
+      hist.fill(0);sums.fill(0)
+      let count=0
+      function sample(col,sign){
+        // On wide selections keep the white page margin out of the palette.
+        if(col<0||col>=stride||(w>=100&&(col<start||col>=start+w)))return
+        const i=(row*stride+col)*4,v=luma(i)
+        if(pixels[i+3]<250||v<threshold)return
+        count+=sign
+        hist[v]+=sign
+        for(let k=0;k<3;k++)sums[v*3+k]+=sign*pixels[i+k]
+      }
+      const start=x-left
+      for(let j=start-r;j<start+r;j++)sample(j,1)
+      const out=pixels.slice(row*stride*4,(row+1)*stride*4)
+      for(let col=start;col<start+w;col++){
+        sample(col+r,1)
+        if(col>start)sample(col-r-1,-1)
+        const i=(row*stride+col)*4,v=luma(i)
+        if(count<5||pixels[i+3]<250||Math.min(pixels[i],pixels[i+1],pixels[i+2])<threshold||
+           Math.max(pixels[i],pixels[i+1],pixels[i+2])-Math.min(pixels[i],pixels[i+1],pixels[i+2])>32)continue
+        let target=255,n=0
+        while(target>0&&(n+=hist[target])<count*.22)target--
+        if(target-v<6)continue
+        // Keep the antialiased fringe of dark text, including above the selection.
+        let ink=false
+        for(let a=Math.max(0,row-1);a<=Math.min(rows-1,row+1)&&!ink;a++)
+          for(let b=Math.max(0,col-1);b<=Math.min(stride-1,col+1);b++)
+            if(luma((a*stride+b)*4)<Math.min(125,threshold)){ink=true;break}
+        if(ink)continue
+        for(let k=0;k<3;k++)out[col*4+k]=sums[target*3+k]/hist[target]
+      }
+      pixels.set(out,row*stride*4)
+    }
+    ctx.putImageData(patch,left,top,x-left,y-top,w,h)
   }
   function clean(ctx,x,y,w,h){
     if($('wmMethod').value==='white'){
@@ -19,7 +67,9 @@
       ctx.fillRect(x,y,w,h)
       return
     }
-    const data=ctx.getImageData(x,y,w,h),rgba=data.data,threshold=Number($('wmThreshold').value)
+    const threshold=Number($('wmThreshold').value)
+    if($('wmMethod').value==='repair')return repair(ctx,x,y,w,h,threshold)
+    const data=ctx.getImageData(x,y,w,h),rgba=data.data
     for(let i=0;i<rgba.length;i+=4){
       const r=rgba[i],g=rgba[i+1],b=rgba[i+2],lo=Math.min(r,g,b)
       if(lo>=threshold&&Math.max(r,g,b)-lo<=14)rgba[i]=rgba[i+1]=rgba[i+2]=255
@@ -36,12 +86,12 @@
     ctx.strokeStyle='#087953'
     ctx.fillRect(x,y,width,height)
     ctx.strokeRect(x,y,width,height)
-    const pad=Math.max(6,Math.floor(width*.055))
-    const left=Math.max(0,x-pad),top=Math.max(0,y-pad)
+    const pad=radius(width),vertical=Math.max(6,Math.floor(width*.055))
+    const left=Math.max(0,x-pad),top=Math.max(0,y-vertical)
     for(const id of ['wmBefore','wmAfter']){
       const crop=$(id)
       crop.width=Math.min(canvas.width,x+width+pad)-left
-      crop.height=Math.min(canvas.height,y+height+pad)-top
+      crop.height=Math.min(canvas.height,y+height+vertical)-top
       const c=crop.getContext('2d')
       c.drawImage(photo,-left,-top)
       if(id==='wmAfter')clean(c,x-left,y-top,width,height)
@@ -84,7 +134,7 @@
     $('wmPage').textContent='第 '+(i+1)+' 张'
     status.textContent='正在读取图片…'
     try{
-      const img=await load(pages[i].src)
+      const img=await load(inputSrc(pages[i].src))
       if(ticket!==request)return
       photo=img
       canvas.width=img.naturalWidth
@@ -118,7 +168,8 @@
   $('wmNext').onclick=()=>show(index+1)
   $('wmSingle').onclick=()=>{pages.forEach((p,i)=>p.checked=i===index);update()}
   $('wmAll').onclick=()=>{pages.forEach(p=>p.checked=true);update()}
-  $('wmPreset').onclick=()=>{area=preset;draw()}
+  $('wmPreset').onclick=()=>{area=null;draw()}
+  $('wmOriginal').onchange=()=>show(index)
   $('wmMethod').onchange=$('wmThreshold').oninput=draw
   $('watermark').onclick=()=>{
     const draft=current.draft
@@ -148,9 +199,11 @@
       entry.append(box,button)
       $('wmPages').append(entry)
     })
-    $('wmMethod').value='gray'
+    $('wmMethod').value='repair'
+    $('wmOriginal').checked=true
+    $('wmOriginalOption').hidden=!pages.some(p=>current.imageSources?.[p.src])
     $('wmThreshold').value='145'
-    area=preset
+    area=null
     dialog.showModal()
     show(index)
   }
@@ -183,7 +236,7 @@
       for(const [i,{src}] of picks.entries()){
         status.textContent='正在处理 '+(i+1)+' / '+picks.length+' 张…'
         if(outputs.has(src))continue
-        const result=restore?sources[src]||src:await output(await load(src))
+        const result=restore?sources[src]||src:await output(await load(inputSrc(src)))
         outputs.set(src,result)
         if(!restore&&result!==src)sources[result]=sources[src]||src
       }

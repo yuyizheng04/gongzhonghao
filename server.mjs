@@ -5,6 +5,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 import {spawn} from 'node:child_process'
 import {marked} from 'marked'
+import {signature,samePicture} from './nice-image.mjs'
 
 const home=path.dirname(fileURLToPath(import.meta.url))
 const root=path.resolve(process.env.SHELF_DIR || path.join(home,'文章库'))
@@ -146,25 +147,50 @@ async function mdnice(data){
     }
     return {folder,count:todo.length,known}
   }
-  // Bulk uploads may return in completion order. Associate only exact bytes.
+  // Uploads can finish out of order. Never infer a match from position.
   const urls=[...new Set(data.urls)]
   check(data.action==='match'&&urls.length&&urls.length<=200&&urls.every(u=>typeof u==='string'&&niceLink.test(u)),'请提供 MDNice 自带图床的图片链接，每次最多 200 条')
   const matches={}
+  const samples=new Map(),candidates=new Map()
+  async function identify(bytes){
+    const remote=await signature(bytes)
+    if(!remote)return
+    let candidate
+    for(const src of refs){
+      if(!samples.has(src))samples.set(src,signature(path.join(root,src)).catch(()=>null))
+      if(!samePicture(remote,await samples.get(src)))continue
+      if(candidate)return
+      candidate=src
+    }
+    return candidate
+  }
   let failed=0
   for(let i=0;i<urls.length;i+=4){
     await Promise.all(urls.slice(i,i+4).map(async url=>{
       try{
         const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)})
         if(!r.ok){await r.body?.cancel();failed++;return}
-        const hash=digest(await buffer(r.body))
+        const bytes=await buffer(r.body)
+        const hash=digest(bytes)
         const src=refs.find(s=>s.startsWith('images/'+hash+'.'))
         if(src)matches[src]=url
+        else{
+          const candidate=await identify(bytes)
+          if(candidate&&!known[candidate])candidates.set(candidate,candidates.has(candidate)?null:url)
+        }
       }catch{failed++}
     }))
   }
-  const merged={...hostedLinks(dir),...matches}
+  const merged=hostedLinks(dir)
+  let visual=0
+  for(const [src,url] of candidates){
+    if(!url||matches[src]||merged[src])continue
+    matches[src]=url
+    visual++
+  }
+  Object.assign(merged,matches)
   if(Object.keys(matches).length)save(path.join(dir,'mdnice.json'),JSON.stringify(merged,null,2))
-  return {known:merged,count:Object.keys(matches).length,failed}
+  return {known:merged,count:Object.keys(matches).length,failed,visual}
 }
 // Render files relative to the article folder even when opened without the server.
 function linkImages(dir,content){

@@ -41,14 +41,14 @@
 <div class="split">
 <article>
 <div class="bar"><strong>原文</strong><small id="pics"></small><button id="rich">复制原排版</button></div>
-<iframe id="original" title="原文预览" sandbox=""></iframe>
+<iframe id="original" title="原文预览" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
 </article>
 <article>
 <div class="bar editBar"><div class="switch"><button class="on" id="edit">编辑稿</button><button id="view">预览</button></div>
 <button id="imageFolder" title="按正文顺序从 01 编号，优先打开去水印后的图片"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 18V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v3M3 19l3-8h17l-3 8z"/></svg>打开图片路径</button>
 <button id="undo" title="撤销上次清理、去水印或重置" disabled>撤销</button><button id="watermark">去水印</button><button id="clean">清理</button><button id="restore">重置</button></div>
 <textarea id="draft" spellcheck="false" aria-label="Markdown 编辑稿"></textarea>
-<iframe id="render" title="编辑稿预览" sandbox="" hidden></iframe>
+<div id="render" role="region" aria-label="编辑稿预览" tabindex="0" hidden></div>
 <div id="pageImages" role="region" aria-label="编辑稿图片预览" tabindex="0" hidden></div>
 </article>
 </div>
@@ -130,7 +130,7 @@
     <div class="wm-left">
       <div class="row"><button id="wmPrev" aria-label="上一张">←</button><strong id="wmPage"></strong><button id="wmNext" aria-label="下一张">→</button></div>
       <div class="wm-stage"><canvas id="wmCanvas" aria-label="在原图上拖动框选水印区域"></canvas></div>
-      <small>在图片上拖动框选。所有勾选图片使用同一比例的选区。</small>
+      <small>预设会区分横图和竖图。手动拖框后，所选图片共用相同比例的选区。</small>
     </div>
     <div class="wm-right">
       <div class="row"><strong>局部对比</strong><button id="wmPreset">右下角预设</button></div>
@@ -138,11 +138,12 @@
         <div><small>处理前</small><canvas id="wmBefore"></canvas></div>
         <div><small>处理后</small><canvas id="wmAfter"></canvas></div>
       </div>
-      <div class="row"><label for="wmMethod">处理方式</label><select id="wmMethod"><option value="gray">清除浅灰色 · 保留深色文字</option><option value="white">整块填白 · 覆盖选区内容</option></select></div>
-      <label id="wmRange">灰度阈值 <output id="wmValue">145</output><input type="range" id="wmThreshold" min="60" max="220" value="145"></label>
+      <div class="row"><label for="wmMethod">处理方式</label><select id="wmMethod"><option value="repair">邻近底色修复 · 浅色表格和试卷</option><option value="gray">清除浅灰色 · 仅限白底</option><option value="white">整块填白 · 覆盖选区内容</option></select></div>
+      <label id="wmOriginalOption" hidden><input type="checkbox" id="wmOriginal" checked> 从原图重做，替换之前的处理结果</label>
+      <label id="wmRange">亮度下限 <output id="wmValue">145</output> · 调高可保护更多文字<input type="range" id="wmThreshold" min="60" max="220" value="145"></label>
       <div class="row"><strong id="wmCount">选择图片</strong><div><button id="wmSingle">仅当前</button> <button id="wmAll">全选</button></div></div>
       <div id="wmPages" aria-label="选择要处理的图片"></div>
-      <small>点击编号预览，勾选要处理的图片。仅适用于白底静态图，请核对页码和正文。</small>
+      <small>点击编号预览。请尽量只框水印，避开浅色正文、插图和复杂纹理。</small>
     </div>
   </div>
   <div class="row wm-bottom"><span id="wmStatus" role="status">原图保留，处理结果仅用于编辑稿。</span><button id="wmRestore" hidden>还原所选原图</button><button id="wmApply" class="primary">应用到编辑稿</button></div>

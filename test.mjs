@@ -5,6 +5,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import assert from 'node:assert/strict'
+import sharp from 'sharp'
+import {signature,samePicture} from './nice-image.mjs'
+{
+  const base=sharp({create:{width:512,height:384,channels:3,background:'#f7ede5'}})
+  const patch=await sharp({create:{width:40,height:16,channels:3,background:'#222'}}).png().toBuffer()
+  const png=await base.clone().composite([{input:patch,left:32,top:32}]).png().toBuffer()
+  const jpg=await sharp(png).jpeg({quality:85}).toBuffer()
+  const edited=await sharp(png).composite([{input:patch,left:400,top:320}]).png().toBuffer()
+  const uploaded=await signature(jpg)
+  assert.ok(samePicture(await signature(png),uploaded))
+  assert.ok(!samePicture(await signature(edited),uploaded))
+}
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'shelf-test-'))
 const dir=path.join(tmp,'本地资料')
 fs.mkdirSync(path.join(dir,'图片'),{recursive:true})
@@ -52,18 +64,67 @@ try{
     return result
   }
   assert.match(await imp(),/新增 3 篇.*失败 1 篇/)
+  const layout=await page.evaluate(()=>{
+    const preview='<h1><span>正文<span style="color:blue;font-weight:bold">重点</span></span></h1><h1><span><br></span></h1><h2><span style="color:red">小标题</span></h2>'
+    const draft='# 修改后重点\n\n#   \n\n## 小标题'
+    return [false,true].map(isDraft=>{
+      const root=articleBody(isDraft,{preview,draft,initial:draft}).t.content
+      return [root.querySelector('h1').textContent,root.querySelector('h1').style.margin,
+        !!root.querySelector('h1 br'),root.querySelector('span[style*="blue"]').style.fontWeight,
+        root.querySelector('h2 span').style.color]
+    })
+  })
+  assert.deepEqual(layout,[['正文重点','0px',true,'bold','red'],['修改后重点','0px',true,'bold','red']])
+  const nice=await page.evaluate(()=>{
+    const preview='<h1><span>正文<span style="color:blue;font-weight:bold">重点</span></span></h1><h1><span><br></span></h1><h2><span style="color:red">小标题</span></h2>'
+    const src='images/'+'a'.repeat(32)+'.png'
+    const draft='# 修改后重点\n\n#   \n\n## 小标题\n\n![图]('+src+')'
+    const hosted={[src]:'https://files.mdnice.com/user/123/table.jpg'}
+    const {text}=niceDraft({preview,draft,initial:draft,hosted})
+    const root=safeBody(marked.parse(text)).content
+    return [root.querySelectorAll('h1,h2').length,root.querySelector('p').textContent,
+      !!root.querySelector('p br'),root.querySelector('p span').style.color,
+      root.querySelector('img').getAttribute('src'),niceSource({preview:'<h1>真标题</h1>',draft:'# 真标题'})]
+  })
+  assert.deepEqual(nice,[0,'修改后重点',true,'blue','https://files.mdnice.com/user/123/table.jpg','# 真标题'])
+  const highlight=await page.evaluate(()=>{
+    const preview='<h1><span>正文</span></h1><h1><span><br></span></h1><p style="text-align:center"><span style="background-color:white;color:black"><span><span style="background-color:#fffb00">末句</span></span></span></p>'
+    const draft='# 正文\n\n末句'
+    const article={preview,draft,initial:draft}
+    return [articleBody(true,article).t,safeBody(marked.parse(niceSource(article)))].map(t=>{
+      const p=t.content.querySelector('section > p:last-child')
+      return [p.style.textAlign,p.querySelector('span').style.backgroundColor,p.textContent]
+    })
+  })
+  for(const result of highlight)assert.deepEqual(result,['center','rgb(255, 251, 0)','末句'])
   await page.locator('nav button').filter({hasText:'二极管'}).click()
   await page.waitForFunction(()=>document.querySelector('#draft').value.includes('单向导电'))
   assert.ok((await page.inputValue('#draft')).includes(codeLines.join('\n')))
   await page.fill('#draft',(await page.inputValue('#draft')).replace('注意二','注意事项有改动'))
+  await page.fill('#draft',(await page.inputValue('#draft'))+'\n\n[试题下载](https://example.org/exam)')
   await click('#view')
+  await page.context().route('https://example.org/exam',route=>route.fulfill({body:'exam',contentType:'text/html'}))
+  const opened=page.context().waitForEvent('page',{timeout:5000})
+  await page.locator('#render').getByText('试题下载').click()
+  const tab=await opened
+  await tab.waitForURL('https://example.org/exam')
+  assert.equal(await tab.evaluate(()=>window.opener),null)
+  await tab.close()
+  await click('#edit')
+  await page.fill('#draft',(await page.inputValue('#draft'))+'\n\n下载链接：111')
+  await click('#view')
+  await page.locator('#render').getByText('下载链接：111').waitFor()
+  await page.waitForFunction(()=>document.querySelector('#saved').textContent==='已保存到本机')
+  await click('#edit')
+  await click('#view')
+  await page.locator('#render').getByText('下载链接：111').waitFor()
   for(const id of ['#original','#render']){
-    const frame=page.frameLocator(id)
+    const frame=id==='#original'?page.frameLocator(id):page.locator(id)
     assert.equal((await frame.locator('pre code').textContent()).trimEnd(),codeLines.join('\n'))
     assert.equal(await frame.locator('li').count(),0)
   }
-  const rendered=page.frameLocator('#render')
-  const callout=rendered.locator('body > section').filter({hasText:'注意事项有改动'})
+  const rendered=page.locator('#render')
+  const callout=rendered.locator('#previewBody > section').filter({hasText:'注意事项有改动'})
   assert.equal(await callout.locator('img').evaluate(n=>n.offsetWidth),20)
   assert.ok(await callout.evaluate(n=>{
     const box=n.getBoundingClientRect(),icon=n.querySelector('img').getBoundingClientRect()
@@ -75,7 +136,7 @@ try{
   assert.match(copied,/width: 20px/)
   assert.match(copied,/注意事项有改动/)
   await page.evaluate(()=>{document.querySelector('#toast').textContent=''})
-  const box=rendered.locator('body > section').filter({hasText:'单向导电'})
+  const box=rendered.locator('#previewBody > section').filter({hasText:'单向导电'})
   assert.equal(await rendered.getByText('需要加粗',{exact:true}).evaluate(n=>n.tagName),'STRONG')
   assert.equal(await rendered.getByText('Q1',{exact:true}).evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(241, 128, 133)')
   assert.equal(await rendered.getByText('为什么？',{exact:true}).evaluate(n=>getComputedStyle(n).color),'rgb(79, 103, 139)')

@@ -221,8 +221,8 @@ function imageLayout(root,draft,initial,sources={}){
   for(const {start,end,html} of edits.reverse())draft=draft.slice(0,start)+html+draft.slice(end)
   return draft
 }
-function formattedMarkdown(){
-  return imageLayout(safeBody(current.preview).content,current.draft,current.initial,current.imageSources)
+function formattedMarkdown(root=safeBody(current.preview).content,article=current){
+  return imageLayout(root,article.draft,article.initial,article.imageSources)
 }
 function safeBody(html){
   const t=document.createElement('template')
@@ -243,16 +243,83 @@ function safeBody(html){
   normalizeCodeBlocks(t.content)
   return t
 }
-function displayHTML(html){
-  const t=safeBody(html)
+// Some WeChat editors use heading tags for ordinary lines and blank spacers.
+function hasWechatLines(root){
+  return root.querySelectorAll('h1 > span').length>=2&&!!root.querySelector('h1 > span > br, h2 > span > br')
+}
+function articleBody(isDraft,article=current,source=safeBody(article.preview)){
+  const root=source.content
+  const wechat=hasWechatLines(root)
+  const t=isDraft?safeBody(marked.parse(formattedMarkdown(root,article))):source
+  if(!wechat)return {t,wechat:false}
+  if(isDraft){
+    const blocks='p,h1,h2,h3,h4,h5,h6'
+    const paragraphs=[...t.content.querySelectorAll(blocks)]
+    for(const block of root.querySelectorAll(blocks)){
+      const align=block.style.textAlign||block.getAttribute('align')
+      const text=block.textContent.trim()
+      if(!align||!text)continue
+      const matches=paragraphs.filter(p=>p.textContent.trim()===text)
+      if(matches.length===1)matches[0].style.textAlign=align
+    }
+    // Keep edited text authoritative. Restore emphasis only on surviving text.
+    const walker=document.createTreeWalker(t.content,NodeFilter.SHOW_TEXT)
+    const nodes=[]
+    while(walker.nextNode())if(!walker.currentNode.parentElement?.closest('pre,code'))nodes.push(walker.currentNode)
+    let cursor=0
+    for(const span of root.querySelectorAll('span[style]')){
+      const text=span.textContent.trim()
+      if(!text||(!span.style.color&&!span.style.fontWeight&&!span.style.backgroundColor))continue
+      // A wrapper may carry a white background over a nested highlight.
+      if([...span.querySelectorAll('span[style]')].some(child=>child.textContent.trim()===text&&child.style.backgroundColor))continue
+      const i=nodes.findIndex((node,j)=>j>=cursor&&node.data.includes(text))
+      if(i<0)continue
+      const match=nodes[i].splitText(nodes[i].data.indexOf(text))
+      nodes[i]=match.splitText(text.length)
+      cursor=i
+      const mark=el('span',text)
+      for(let n=span;n?.localName==='span';n=n.parentElement){
+        for(const key of ['color','fontWeight','backgroundColor','fontSize','letterSpacing']){
+          if(!mark.style[key]&&n.style[key])mark.style[key]=n.style[key]
+        }
+      }
+      match.replaceWith(mark)
+    }
+  }
+  const box=document.createElement('section')
+  box.style.cssText='max-width:677px;margin:0 auto;font-size:16.5px;line-height:25.5px;color:#191919;text-align:justify'
+  box.append(t.content)
+  for(const n of box.querySelectorAll('h1,h2,h3,h4,h5,h6,p')){
+    n.style.cssText='margin:0;font:inherit;color:inherit;'+n.style.cssText
+    if(!n.hasChildNodes())n.append(document.createElement('br'))
+  }
+  for(const img of box.querySelectorAll('img')){
+    img.style.maxWidth='100%'
+    if(parseFloat(img.style.width)>=600&&img.style.width.endsWith('px')){
+      img.style.display='block'
+      img.style.height='auto'
+    }
+  }
+  t.content.append(box)
+  return {t,wechat:true}
+}
+function displayBody(html){
+  const t=typeof html==='string'?safeBody(html):html
+  // External navigation inside the preview would replace it with a CSP error.
+  for(const link of t.content.querySelectorAll('a[href]')){
+    link.target='_blank'
+    link.rel='noopener noreferrer'
+  }
   for(const img of t.content.querySelectorAll('img')){
     if(!localImg.test(img.getAttribute('src')))img.replaceWith(el('small','〔图片未归档 · '+(img.alt||'请核对原文')+'〕'))
     else img.style.maxWidth='100%'
   }
-  return t.innerHTML
+  return t
 }
+function displayHTML(html){return displayBody(html).innerHTML}
+const articleStyle='{padding:20px;margin:0;color:#273531;font:16px/1.85 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{padding:5px;border:1px solid #ddd}pre{white-space:pre-wrap}blockquote{margin:12px 0;border-left:3px solid #25896d;background:#f2f7f5;padding:5px 14px}'
 function frame(html){
-  return '<!doctype html><meta charset="utf-8"><style>body{padding:20px;margin:0;color:#273531;font:16px/1.85 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{padding:5px;border:1px solid #ddd}pre{white-space:pre-wrap}blockquote{margin:12px 0;border-left:3px solid #25896d;background:#f2f7f5;padding:5px 14px}</style>'+displayHTML(html)
+  return '<!doctype html><meta charset="utf-8"><style>body'+articleStyle+'</style>'+displayHTML(html)
 }
 function normalize(s){
   try{s=decodeURIComponent(s)}catch{}
@@ -590,7 +657,8 @@ $('movePicked').onclick=()=>manageAction(async()=>{
     $('empty').hidden=true
     $('draft').value=''
     $('pageImages').replaceChildren()
-    $('original').srcdoc=$('render').srcdoc=''
+    $('original').srcdoc=''
+    previewBody.replaceChildren()
     if(records.length){
       if(!filteredArticles().length)reset()
       await openArticle(filteredArticles()[0].id)
@@ -608,8 +676,7 @@ function details(){
 }
 // For image-only drafts, load the files directly. A dialog closing while a
 // sandboxed srcdoc navigates can otherwise leave the pane completely empty.
-function previewPages(html){
-  const root=safeBody(html).content
+function previewPages(root){
   if(root.textContent.trim()||root.querySelector(':not(img,p,br)'))return false
   const images=Array.from(root.querySelectorAll('img'))
   if(!images.length||images.some(img=>!localImg.test(img.getAttribute('src'))))return false
@@ -633,16 +700,24 @@ function previewPages(html){
   pane.scrollTop=0
   return true
 }
+// Keep a single document for draft previews. Isolate article styles from the editor.
+const previewRoot=$('render').attachShadow({mode:'open'})
+const previewBody=document.createElement('article')
+previewBody.id='previewBody'
+previewRoot.append(el('style','#previewBody'+articleStyle),previewBody)
 function mode(view){
-  const html=view?marked.parse(formattedMarkdown()):''
-  const pages=view&&previewPages(html)
+  const body=view&&articleBody(true).t
+  const pages=view&&previewPages(body.content)
+  if(view&&!pages){
+    previewBody.replaceChildren(displayBody(body).content)
+  }
   $('draft').hidden=view
   $('render').hidden=!view||pages
   $('pageImages').hidden=!pages
   if(!pages)$('pageImages').replaceChildren()
   $('edit').classList.toggle('on',!view)
   $('view').classList.toggle('on',view)
-  if(view&&!pages)$('render').srcdoc=frame(html)
+  if(view&&!pages)$('render').scrollTop=0
 }
 $('edit').onclick=()=>mode(false)
 $('view').onclick=()=>mode(true)
@@ -658,7 +733,7 @@ async function openArticle(id){
     $('desk').hidden=false
     $('draft').value=current.draft
     $('draft').scrollTop=0
-    $('original').srcdoc=frame(current.preview)
+    $('original').srcdoc=frame(articleBody(false).t)
     $('saved').textContent='已保存到本机'
     $('undo').disabled=true
     details();countWords();drawList();mode(false)
@@ -785,8 +860,8 @@ $('clean').onclick=async()=>{
   }
 }
 function richHTML(isDraft){
-  const t=safeBody(isDraft?marked.parse(formattedMarkdown()):current.preview)
-  if(isDraft){
+  const {t,wechat}=articleBody(isDraft)
+  if(isDraft&&!wechat){
     const styles={p:'margin:16px 0;line-height:1.85',h2:'color:#146951;border-left:4px solid #146951;padding-left:12px',blockquote:'background:#f1f5f3;padding:10px 15px;margin:14px 0',pre:'white-space:pre-wrap;background:#f4f6f5;padding:14px',td:'border:1px solid #ccc;padding:6px',th:'border:1px solid #ccc;padding:6px'}
     for(const [tag,style] of Object.entries(styles))for(const n of t.content.querySelectorAll(tag))n.style.cssText=style
   }
@@ -824,11 +899,32 @@ $('rich').onclick=()=>copy('original')
 $('formatted').onclick=()=>copy('draft')
 $('copy').onclick=()=>copy('md')
 const niceFiles=/images\/[a-f0-9]{32}\.(?:png|jpg|gif|webp|avif|bmp)\b/g
-function niceDraft(){
-  const text=formattedMarkdown()
+function niceSource(article){
+  const source=safeBody(article.preview)
+  if(!hasWechatLines(source.content))return formattedMarkdown(source.content,article)
+  // MDNice applies its own heading theme to # lines, even to blank spacers.
+  const {t}=articleBody(true,article,source)
+  const box=t.content.firstElementChild
+  for(const heading of box.querySelectorAll('h1,h2,h3,h4,h5,h6')){
+    const p=document.createElement('p')
+    p.style.textAlign=heading.style.textAlign
+    p.append(...heading.childNodes)
+    heading.replaceWith(p)
+  }
+  for(const p of box.querySelectorAll('p')){
+    const align=p.style.textAlign||'justify'
+    p.style.cssText='margin:0;padding:0;font-size:16.5px;line-height:25.5px;font-weight:400;color:#191919'
+    p.style.textAlign=align
+  }
+  // Blank lines terminate Markdown HTML blocks. Preserve literal code newlines.
+  return t.innerHTML.replace(/<pre\b[^>]*>[\s\S]*?<\/pre>|\n[ \t]*\n+/gi,
+    part=>part.startsWith('<')?part.replaceAll('\n','&#10;'):'\n')
+}
+function niceDraft(article=current){
+  const text=niceSource(article)
   const files=new Set(text.match(niceFiles)||[])
-  const missing=[...files].filter(s=>!current.hosted?.[s])
-  return {count:files.size,missing:missing.length,text:missing.length?'':text.replace(niceFiles,s=>current.hosted[s])}
+  const missing=[...files].filter(s=>!article.hosted?.[s])
+  return {count:files.size,missing:missing.length,text:missing.length?'':text.replace(niceFiles,s=>article.hosted[s])}
 }
 function refreshNice(){
   const {missing,count}=niceDraft()
@@ -872,8 +968,9 @@ async function niceAction(action){
       $('niceFolder').value=result.folder
       status.textContent='已准备 '+result.count+' 张图。可将文件夹路径粘贴到上传窗口。'
     }else{
-      status.textContent='本次匹配 '+(result.count||0)+' 张。'+(result.failed?result.failed+' 个链接无法读取，请重试。':'')+
-        (niceDraft().missing?'请检查是否漏传或图片被压缩。':'')
+      status.textContent='本次匹配 '+(result.count||0)+' 张。'+(result.visual?'其中 '+result.visual+' 张通过画面比对匹配。':'')+
+        (result.failed?result.failed+' 个链接无法读取或解码，请重试。':'')+
+        (niceDraft().missing?'请确认上传的是当前编辑稿对应的图片，且未缩放或裁剪。':'')
     }
   }catch(e){status.textContent=e.message}
   finally{$('nicePrepare').disabled=$('niceMatch').disabled=false}

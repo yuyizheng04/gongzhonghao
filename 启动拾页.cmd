@@ -1,7 +1,8 @@
 @echo off
 cd /d "%~dp0"
 where node.exe >nul 2>&1 || (echo Node.js 22 or later is required. & pause & exit /b 1)
-if not exist "node_modules\dompurify\dist\purify.min.js" (
+node.exe -e "require('sharp');require.resolve('dompurify')" 2>nul
+if errorlevel 1 (
   call npm.cmd ci --ignore-scripts --no-audit --no-fund
   if errorlevel 1 (pause & exit /b 1)
 )

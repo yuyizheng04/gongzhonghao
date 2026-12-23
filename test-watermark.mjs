@@ -39,6 +39,10 @@ try{
         c.width=w;c.height=Math.round(w*1.414)
         const ctx=c.getContext('2d')
         ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height)
+        if(w===695){
+          ctx.fillStyle='#f7ede5'
+          ctx.fillRect(0,Math.round(c.height*.95),Math.round(w*.979),Math.round(c.height*.035))
+        }
         ctx.fillStyle='#bbb';ctx.fillRect(w*.7,c.height*.966,60,10)
         ctx.fillStyle='#222';ctx.fillRect(w*.62,c.height*.966,10,9)
         pics.push((await api('image',await new Promise(ok=>c.toBlob(ok)))).src)
@@ -55,6 +59,24 @@ try{
   const initial=await page.inputValue('#draft')
   await click('#watermark')
   await ready()
+  if(!id){
+    assert.equal(await page.inputValue('#wmMethod'),'repair')
+    const stats=await page.evaluate(()=>{
+      const read=id=>{
+        const c=document.getElementById(id)
+        return c.getContext('2d').getImageData(0,0,c.width,c.height).data
+      }
+      const a=read('wmBefore'),b=read('wmAfter')
+      let repaired=0,damaged=0
+      for(let i=0;i<a.length;i+=4){
+        if(a[i]===187&&b[i]===247&&b[i+1]===237&&b[i+2]===229)repaired++
+        if((a[i]===34||a[i]===247)&&b[i]!==a[i])damaged++
+      }
+      return {repaired,damaged}
+    })
+    assert.ok(stats.repaired>450,JSON.stringify(stats))
+    assert.equal(stats.damaged,0)
+  }
   const n=await page.locator('#wmPages button').count()
   assert.ok(n>=2)
   if(id){
