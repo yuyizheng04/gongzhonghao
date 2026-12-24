@@ -12,6 +12,7 @@ const root=path.resolve(process.env.SHELF_DIR || path.join(home,'文章库'))
 const port=Number(process.env.SHELF_PORT || 17635)
 const origin='http://127.0.0.1:'+port
 const libs={
+  'pdf-lib.js':'pdf-lib/dist/pdf-lib.min.js',
   'pdf.js':'pdfjs-dist/build/pdf.min.mjs','pdf.worker.js':'pdfjs-dist/build/pdf.worker.min.mjs',
   'marked.js':'marked/lib/marked.umd.js','clean.js':'dompurify/dist/purify.min.js',
   'convert.js':'turndown/dist/turndown.js','qr.js':'jsqr/dist/jsQR.js'

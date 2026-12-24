@@ -1005,6 +1005,87 @@ $('nicePath').onclick=async()=>{
   try{await navigator.clipboard.writeText($('niceFolder').value);$('niceState').textContent='文件夹路径已复制。'}
   catch{$('niceFolder').select();$('niceState').textContent='请按 Ctrl+C 复制路径。'}
 }
+async function embedPageImage(pdf,src){
+  const res=await fetch('/'+src)
+  if(!res.ok)throw Error('图片不存在')
+  const blob=await res.blob()
+  if(src.endsWith('.png'))return pdf.embedPng(await blob.arrayBuffer())
+  if(src.endsWith('.jpg')){
+    const bytes=await blob.arrayBuffer()
+    // Preserve camera rotation when a JPEG has an EXIF orientation tag.
+    if(!new TextDecoder('latin1').decode(bytes.slice(0,65536)).includes('Exif'))return pdf.embedJpg(bytes)
+  }
+  const bitmap=await createImageBitmap(blob)
+  const canvas=document.createElement('canvas')
+  canvas.width=bitmap.width
+  canvas.height=bitmap.height
+  canvas.getContext('2d').drawImage(bitmap,0,0)
+  bitmap.close()
+  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+  canvas.width=0
+  return pdf.embedPng(await png.arrayBuffer())
+}
+$('exportPdf').onclick=()=>{
+  if(!current||busy)return
+  ++selection
+  const article=current,dialog=$('pdfOutput')
+  const refs=Array.from(articleBody(true).t.content.querySelectorAll('img'),img=>img.getAttribute('src'))
+  const local=refs.filter(src=>localImg.test(src))
+  const processed=local.filter(src=>article.imageSources?.[src])
+  const selected=()=>$('pdfOnly').checked?processed:local
+  const name=article.title.replace(/[\\/:*?"<>|]/g,'_')+'.pdf'
+  $('pdfName').textContent=name
+  $('pdfOnlyRow').hidden=!processed.length||processed.length===local.length
+  $('pdfOnly').checked=false
+  $('pdfOnly').onchange=()=>{
+    $('pdfState').textContent='共 '+selected().length+' 页'+(refs.length>local.length?'，跳过 '+(refs.length-local.length)+' 张非本地图片':'')
+  }
+  $('pdfOnly').onchange()
+  $('pdfDownload').disabled=!local.length
+  if(!local.length)$('pdfState').textContent='编辑稿中没有可导出的本地图片'
+  dialog.oncancel=e=>{if(busy)e.preventDefault()}
+  dialog.showModal()
+  $('pdfDownload').onclick=async()=>{
+    const images=selected(),a4=$('pdfSize').value==='a4'
+    busy=true
+    dialog.inert=true
+    let index=0
+    try{
+      $('pdfState').textContent='正在准备 PDF…'
+      if(!window.PDFLib)await new Promise((resolve,reject)=>{
+        const script=document.createElement('script')
+        script.src='/pdf-lib.js'
+        script.onload=resolve
+        script.onerror=()=>reject(Error('请检查本地服务和 PDF 依赖'))
+        document.head.append(script)
+      })
+      const pdf=await PDFLib.PDFDocument.create(),cache=new Map()
+      pdf.setTitle(article.title)
+      for(const src of images){
+        $('pdfState').textContent='正在生成第 '+(++index)+' / '+images.length+' 页'
+        if(!cache.has(src))cache.set(src,await embedPageImage(pdf,src))
+        const img=cache.get(src)
+        const size=a4?[...PDFLib.PageSizes.A4]:[img.width*.75,img.height*.75]
+        if(a4&&img.width>img.height)size.reverse()
+        const page=pdf.addPage(size)
+        const {width,height}=img.scaleToFit(...size)
+        page.drawImage(img,{width,height,x:(size[0]-width)/2,y:(size[1]-height)/2})
+        await img.embed()
+      }
+      index=0
+      $('pdfState').textContent='正在打包 PDF…'
+      const link=el('a','')
+      link.href=URL.createObjectURL(new Blob([await pdf.save()],{type:'application/pdf'}))
+      link.download=name
+      link.click()
+      setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+      dialog.close()
+      toast('已生成 '+images.length+' 页 PDF，请查看浏览器下载列表。')
+    }catch(e){
+      $('pdfState').textContent=index?'第 '+index+' 张图片读取失败，请检查原图。':'导出失败：'+e.message
+    }finally{busy=false;dialog.inert=false}
+  }
+}
 $('export').onclick=()=>{
   const a=el('a','')
   a.download=current.title.replace(/[\\/:*?"<>|]/g,'_')+'.md'

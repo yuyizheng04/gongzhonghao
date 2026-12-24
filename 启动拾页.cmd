@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 where node.exe >nul 2>&1 || (echo Node.js 22 or later is required. & pause & exit /b 1)
-node.exe -e "require('sharp');require.resolve('dompurify');require.resolve('pdfjs-dist/build/pdf.min.mjs')" 2>nul
+node.exe -e "require('sharp');require.resolve('dompurify');require.resolve('pdf-lib/dist/pdf-lib.min.js');require.resolve('pdfjs-dist/build/pdf.min.mjs')" 2>nul
 if errorlevel 1 (
   call npm.cmd ci --ignore-scripts --no-audit --no-fund
   if errorlevel 1 (pause & exit /b 1)

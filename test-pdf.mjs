@@ -1,4 +1,5 @@
 import {chromium} from 'playwright-core'
+import {PDFDocument} from 'pdf-lib'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import fs from 'node:fs'
@@ -68,6 +69,32 @@ try{
   await p.reload()
   await checkPages(3)
   assert.equal(await p.locator('nav button').count(),3)
+  const exportPdf=async(size,only=false)=>{
+    await p.click('#exportPdf')
+    await p.selectOption('#pdfSize',size)
+    if(only)await p.check('#pdfOnly')
+    const download=p.waitForEvent('download')
+    await p.click('#pdfDownload')
+    const file=await download
+    assert.equal(file.suggestedFilename(),'合订本.pdf')
+    const pdf=await PDFDocument.load(fs.readFileSync(await file.path()))
+    assert.equal(pdf.getTitle(),'合订本')
+    return pdf.getPages().map(page=>[Math.round(page.getWidth()),Math.round(page.getHeight())])
+  }
+  assert.deepEqual(await exportPdf('a4'),[[842,595],[595,842],[595,842]])
+  const sizes=await p.locator('#pageImages img').evaluateAll(imgs=>imgs.map(i=>[i.naturalWidth,i.naturalHeight].map(v=>Math.round(v*.75))))
+  assert.deepEqual(await exportPdf('original'),sizes)
+  await p.click('#watermark')
+  await p.waitForFunction(()=>document.querySelector('#wmCanvas').width>2)
+  await p.selectOption('#wmMethod','white')
+  await p.click('#wmApply')
+  await p.waitForSelector('#wm',{state:'hidden'})
+  assert.deepEqual(await exportPdf('a4',true),[[842,595]])
+  assert.deepEqual(await exportPdf('a4'),[[842,595],[595,842],[595,842]])
+  await p.click('#edit')
+  await p.fill('#draft','没有图片')
+  await p.click('#exportPdf')
+  assert.ok(await p.isDisabled('#pdfDownload'))
   console.log('PDF PASS')
 }finally{
   await browser?.close()

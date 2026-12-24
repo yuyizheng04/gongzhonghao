@@ -53,7 +53,7 @@
 <div id="pageImages" role="region" aria-label="编辑稿图片预览" tabindex="0" hidden></div>
 </article>
 </div>
-<footer><small id="words"></small><button id="export">导出 .md</button><button id="formatted">复制编辑稿富文本</button><button id="copy">复制本地 Markdown</button><button id="nice" class="primary">复制到 MDNice</button><a href="https://editor.mdnice.com/" target="_blank" rel="noreferrer">打开 MDNice ↗</a></footer>
+<footer><small id="words"></small><button id="exportPdf">导出 PDF</button><button id="export">导出 .md</button><button id="formatted">复制编辑稿富文本</button><button id="copy">复制本地 Markdown</button><button id="nice" class="primary">复制到 MDNice</button><a href="https://editor.mdnice.com/" target="_blank" rel="noreferrer">打开 MDNice ↗</a></footer>
 </section>
 </main>
 <dialog id="niceDialog">
@@ -84,6 +84,14 @@
 <div id="pickList"></div>
 <p id="manageError" role="alert" hidden></p>
 <div class="row pickFoot"><span id="picked" role="status"></span><button id="movePicked" disabled>移入回收站</button></div>
+</dialog>
+<dialog id="pdfOutput" aria-labelledby="pdfOutputTitle">
+<div class="row"><h2 id="pdfOutputTitle">导出 PDF</h2><button class="close">关闭</button></div>
+<p id="pdfName"></p>
+<label>纸张尺寸　<select id="pdfSize"><option value="a4">A4 · 自动横竖版</option><option value="original">原图尺寸 · 96 像素/英寸</option></select></label>
+<label id="pdfOnlyRow" hidden><input type="checkbox" id="pdfOnly"> 仅导出去水印后的图片</label>
+<p>按编辑稿顺序，一张图一页，等比缩放，不裁切。仅包含本地图片，不含段落文字。动图取首帧。</p>
+<div class="row"><small id="pdfState" role="status"></small><button class="primary" id="pdfDownload">下载 PDF</button></div>
 </dialog>
 <dialog id="pdfDialog" aria-labelledby="pdfHeading">
 <div class="row"><h2 id="pdfHeading">导入本地 PDF</h2><button class="close">关闭</button></div>
