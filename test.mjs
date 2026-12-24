@@ -266,5 +266,24 @@ try{
   await page.setInputFiles('#dir',dir)
   await page.getByText(/所选目录包含拾页程序/).waitFor()
   assert.equal(await page.locator('nav button').count(),3)
+  await click('#importer .close')
+  page.once('dialog',d=>d.dismiss())
+  await click('#deleteArticle')
+  assert.ok(fs.existsSync(localFile))
+  const rejected=await page.evaluate(async()=>{
+    try{await api('delete',{...current,revision:current.revision+1})}catch(e){return e.message}
+  })
+  assert.match(rejected,/文章已变动/)
+  await page.fill('#draft','尚未自动保存')
+  for(let remaining=2;remaining>=0;remaining--){
+    page.once('dialog',d=>d.accept())
+    await click('#deleteArticle')
+    await page.waitForFunction(n=>!document.body.inert&&document.querySelectorAll('nav button').length===n,remaining)
+    assert.equal(fs.existsSync(path.join(store,folder)),false)
+    assert.ok(fs.existsSync(path.join(store,file)))
+  }
+  assert.ok(await page.isVisible('#empty'))
+  assert.deepEqual(await page.evaluate(()=>api('trash')),[])
+  assert.ok(fs.existsSync(path.join(dir,'非门.html')))
   console.log('PASS')
 }finally{await browser?.close();child.kill()}

@@ -12,6 +12,7 @@ const root=path.resolve(process.env.SHELF_DIR || path.join(home,'文章库'))
 const port=Number(process.env.SHELF_PORT || 17635)
 const origin='http://127.0.0.1:'+port
 const libs={
+  'pdf.js':'pdfjs-dist/build/pdf.min.mjs','pdf.worker.js':'pdfjs-dist/build/pdf.worker.min.mjs',
   'marked.js':'marked/lib/marked.umd.js','clean.js':'dompurify/dist/purify.min.js',
   'convert.js':'turndown/dist/turndown.js','qr.js':'jsqr/dist/jsQR.js'
 }
@@ -76,6 +77,15 @@ function listArticles(trashed){
   const trash=trashIds()
   return fs.readdirSync(root).filter(id=>validId(id)&&trash.has(id)===trashed)
     .map(metadata).sort((a,b)=>b.created-a.created)
+}
+function deleteArticle({id,revision,created}){
+  check(typeof id==='string'&&validId(id)&&!trashIds().has(id),'请先选择有效文章')
+  const dir=path.resolve(root,id)
+  check(path.dirname(dir)===root&&fs.lstatSync(dir,{throwIfNoEntry:false})?.isDirectory(),'文章目录不存在或无效')
+  const info=metadata(id)
+  check(info.id===id&&info.revision===revision&&info.created===created,'文章已变动，请刷新后重新选择')
+  fs.rmSync(dir,{recursive:true,maxRetries:2})
+  return {id}
 }
 function changeTrash({items,restore}){
   check(Array.isArray(items)&&items.length&&typeof restore==='boolean','请先选择文章')
@@ -203,7 +213,25 @@ function linkImages(dir,content){
     try{fs.linkSync(from,to)}catch{fs.copyFileSync(from,to)}
   }
 }
-function create(data){
+async function createPdf(req){
+  const form=await new Response(await buffer(req,202*1024*1024),{headers:{'Content-Type':req.headers['content-type']}}).formData()
+  const pages=JSON.parse(form.get('pages'))
+  check(Array.isArray(pages)&&pages.length&&pages.every(src=>typeof src==='string'&&
+    /^images\/[a-f0-9]{32}\.jpg$/.test(src)&&fs.existsSync(path.join(root,src))),'PDF 页面不完整')
+  const originals=[]
+  for(const file of form.getAll('pdf')){
+    const bytes=Buffer.from(await file.arrayBuffer())
+    check(bytes.subarray(0,1024).includes('%PDF-'),'无法识别 PDF 文件')
+    originals.push(bytes)
+  }
+  check(originals.length,'缺少 PDF 文件')
+  const now=new Date()
+  return create({title:form.get('title'),account:'本地 PDF',date:now.toLocaleDateString('sv-SE'),
+    key:'pdf:'+originals.map(digest).join(','),images:pages.length,
+    draft:pages.map((src,i)=>'![第 '+(i+1)+' 页]('+src+')').join('\n\n'),
+    preview:pages.map((src,i)=>'<p><img src="'+src+'" alt="第 '+(i+1)+' 页"></p>').join('')},originals)
+}
+function create(data,originals=[]){
   check(typeof data.title==='string' && data.title.trim() && typeof data.draft==='string','缺少标题或正文')
   const id=digest(data.key)
   const dir=path.join(root,id)
@@ -212,6 +240,8 @@ function create(data){
   fs.mkdirSync(tmp)
   const info={id,title:data.title,account:data.account,author:data.author,date:data.date,url:data.url,
     status:'未编辑',created:Date.now(),missing:data.missing||0,images:data.images||0,revision:1}
+  if(originals.length)info.pdfCount=originals.length
+  originals.forEach((bytes,i)=>save(path.join(tmp,'原文'+(originals.length===1?'':'-'+(i+1))+'.pdf'),bytes))
   linkImages(tmp,data.draft+'\n'+data.preview)
   const offline='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src \'self\' data:; style-src \'unsafe-inline\'; base-uri \'none\'"><style>body{max-width:677px;margin:32px auto;padding:0 20px;line-height:1.8}img{max-width:100%}</style>'
   const files={'info.json':JSON.stringify(info,null,2),'编辑稿.md':data.draft,'初稿.md':data.draft,
@@ -226,7 +256,7 @@ const server=http.createServer(async(req,res)=>{
   const {method,url}=req
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Content-Type-Options','nosniff')
-  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' blob: data:; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
   function send(body,type='application/json'){
     res.setHeader('Content-Type',type+'; charset=utf-8')
     res.end(type==='application/json'?JSON.stringify(body):body)
@@ -242,16 +272,22 @@ const server=http.createServer(async(req,res)=>{
         return send({...metadata(id),hosted:hostedLinks(path.join(root,id)),draft:file('编辑稿.md'),initial:file('初稿.md'),preview:file('预览.html').replace(/^<!doctype html>.*?<\/style>/i,'')})
       }
       const name=url==='/'?'index.html':url.slice(1)
+      if(/^pdf-assets\/(cmaps|standard_fonts|wasm|iccs)\/[\w.-]+\.(bcmap|pfb|ttf|wasm|icc|js)$/.test(name)){
+        const asset=path.join(home,'node_modules','pdfjs-dist',name.slice(11))
+        return send(fs.readFileSync(asset),name.endsWith('.wasm')?'application/wasm':name.endsWith('.js')?types.js:'application/octet-stream')
+      }
       const file=Object.hasOwn(libs,name)?path.join(home,'node_modules',libs[name]):
-        ['index.html','app.js','watermark.js','style.css'].includes(name)?path.join(home,'public',name):
+        ['index.html','app.js','pdf-import.js','watermark.js','style.css'].includes(name)?path.join(home,'public',name):
         /^images\/[a-f0-9]{32}\.(png|jpg|gif|webp|avif|bmp)$/.test(name)?path.join(root,name):null
       if(!file){res.statusCode=404;return send({error:'找不到资源'})}
       return send(fs.readFileSync(file),types[name.split('.').pop()])
     }
     check(method==='POST' && req.headers.origin===origin && req.headers['x-shelf']==='1','请从本地素材库操作')
     if(url==='/api/image')return send(storeImage(await buffer(req)))
+    if(url==='/api/pdf')return send(await createPdf(req))
     const data=JSON.parse(await buffer(req,64*1024*1024))
     if(url==='/api/trash')return send(changeTrash(data))
+    if(url==='/api/delete')return send(deleteArticle(data))
     if(url==='/api/image-folder'){
       const result=numberedImages(data)
       if(data.open===true)result.opened=await openFolder(result.folder)

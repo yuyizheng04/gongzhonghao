@@ -21,7 +21,7 @@ function toast(msg){
 }
 async function api(endpoint,data){
   const res=await fetch('/api/'+endpoint,data===undefined?{}:{
-    method:'POST',headers:{'X-Shelf':'1'},body:data instanceof Blob?data:JSON.stringify(data)
+    method:'POST',headers:{'X-Shelf':'1'},body:data instanceof Blob||data instanceof FormData?data:JSON.stringify(data)
   })
   const result=await res.json()
   if(!res.ok)throw Error(result.error)
@@ -651,6 +651,28 @@ $('movePicked').onclick=()=>manageAction(async()=>{
   const items=picked.map(({id,revision})=>({id,revision}))
   await api('trash',{items,restore:inTrash})
   await reload()
+  await selectRemaining()
+  manager.close()
+  toast(inTrash?'已恢复 '+items.length+' 篇文章':'已将 '+items.length+' 篇文章移入回收站')
+})
+$('deleteArticle').onclick=async()=>{
+  if(!current||busy)return
+  if(!confirm('永久删除《'+current.title+'》？\n\n将删除本机文章库中该页面的整个文件夹，包括原文、草稿、图片副本和其他文件。此操作无法撤销。\n\n导入来源和共享图片库会保留。'))return
+  ++selection
+  document.body.inert=true
+  try{
+    if(!await flush())return
+    const {id,revision,created}=current
+    await api('delete',{id,revision,created})
+    records=records.filter(r=>r.id!==id)
+    accounts()
+    drawList()
+    await selectRemaining()
+    toast('已永久删除页面及其本地文件夹')
+  }catch(e){toast(e.message)}
+  finally{document.body.inert=false}
+}
+async function selectRemaining(){
   if(!records.some(r=>r.id===current?.id)){
     current=undo=null
     $('desk').hidden=true
@@ -664,15 +686,13 @@ $('movePicked').onclick=()=>manageAction(async()=>{
       await openArticle(filteredArticles()[0].id)
     }else $('empty').hidden=false
   }
-  manager.close()
-  toast(inTrash?'已恢复 '+items.length+' 篇文章':'已将 '+items.length+' 篇文章移入回收站')
-})
+}
 function details(){
   $('title').textContent=current.title
   $('title').title=current.title
   $('meta').textContent=[current.account,current.author,current.date].filter(Boolean).join('  /  ')
   $('status').value=current.status
-  $('pics').textContent=current.missing?current.missing+' 张未归档':current.images+' 张图'
+  $('pics').textContent=current.pdfCount?current.images+' 页 PDF':current.missing?current.missing+' 张未归档':current.images+' 张图'
 }
 // For image-only drafts, load the files directly. A dialog closing while a
 // sandboxed srcdoc navigates can otherwise leave the pane completely empty.
@@ -684,6 +704,7 @@ function previewPages(root){
   pane.replaceChildren(...images.map((source,i)=>{
     const img=new Image()
     const path='/'+source.getAttribute('src')
+    if(current.pdfCount&&i>=4)img.loading='lazy'
     img.alt='第 '+(i+1)+' 张图片'
     img.style.width=source.style.width
     img.onerror=()=>{
@@ -733,10 +754,12 @@ async function openArticle(id){
     $('desk').hidden=false
     $('draft').value=current.draft
     $('draft').scrollTop=0
-    $('original').srcdoc=frame(articleBody(false).t)
+    const original=articleBody(false).t
+    if(current.pdfCount)original.content.querySelectorAll('img').forEach((img,i)=>{if(i>=4)img.loading='lazy'})
+    $('original').srcdoc=frame(original)
     $('saved').textContent='已保存到本机'
     $('undo').disabled=true
-    details();countWords();drawList();mode(false)
+    details();countWords();drawList();mode(!!current.pdfCount)
   }catch(e){toast(e.message)}
 }
 async function flush(){

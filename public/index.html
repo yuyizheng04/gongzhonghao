@@ -9,12 +9,13 @@
 <script defer src="/clean.js"></script><script defer src="/marked.js"></script>
 <script defer src="/convert.js"></script><script defer src="/qr.js"></script>
 <script defer src="/app.js"></script>
+<script defer src="/pdf-import.js"></script>
 <script defer src="/watermark.js"></script>
 </head>
 <body>
 <header>
 <div class="brand"><svg width="33" height="33" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#146951"/><path d="M8 10l10 4v14L8 24zm12 4 9-4v14l-9 4z" fill="#fff"/><path d="M13 6l10 4-5 2-10-4z" fill="#ade5af"/></svg>拾页<span>公众号素材库</span></div>
-<div class="tools"><small class="local">本机存储</small><button id="help">使用指南</button><button class="primary import">＋ 批量导入</button></div>
+<div class="tools"><small class="local">本机存储</small><button id="help">使用指南</button><button class="pdfOpen">导入 PDF</button><button class="primary import">＋ 批量导入</button></div>
 </header>
 <main>
 <aside>
@@ -30,12 +31,12 @@
 <div class="art"><i></i><i></i><i></i></div>
 <h1>把公众号文章收进本地素材库</h1>
 <p>原文保留排版，编辑稿随时修改。<br>从下载文件夹开始，或粘贴多条公开文章链接。</p>
-<div class="tools"><button class="primary import">＋ 批量导入</button><button id="how">查看下载方法</button></div>
+<div class="tools"><button class="primary import">＋ 批量导入</button><button class="pdfOpen">导入 PDF</button><button id="how">查看下载方法</button></div>
 </section>
 <section id="desk" hidden>
 <div class="heading">
 <div class="row"><h1 id="title"></h1><button id="details">文章信息</button></div>
-<div class="row"><small id="meta"></small><span id="saved" role="status"></span>
+<div class="row"><small id="meta"></small><button id="deleteArticle">删除页面</button><span id="saved" role="status"></span>
 <select id="status" aria-label="文章状态"><option>未编辑</option><option>已编辑</option><option>已发布</option></select></div>
 </div>
 <div class="split">
@@ -84,6 +85,18 @@
 <p id="manageError" role="alert" hidden></p>
 <div class="row pickFoot"><span id="picked" role="status"></span><button id="movePicked" disabled>移入回收站</button></div>
 </dialog>
+<dialog id="pdfDialog" aria-labelledby="pdfHeading">
+<div class="row"><h2 id="pdfHeading">导入本地 PDF</h2><button class="close">关闭</button></div>
+<p>每页转为一张图片，原 PDF 同时保存到文章文件夹。文件仅在本机处理。</p>
+<div class="drop" id="pdfDrop"><button id="pdfPick">选择 PDF 文件</button><br><small>支持多选，也可以拖放文件到这里</small></div>
+<input type="file" id="pdfFiles" accept=".pdf,application/pdf" multiple hidden>
+<div id="pdfList"></div>
+<label>新建方式<select id="pdfMode"><option value="merge">按上方顺序合并到同一页</option><option value="each">每个 PDF 单独新建一页</option></select></label>
+<label id="pdfTitleRow">页面标题<input id="pdfTitle" placeholder="默认使用第一个文件名"></label>
+<small>每个新页面的 PDF 文件合计不超过 200 MB。</small>
+<p id="pdfProgress" role="status"></p>
+<div class="row"><button id="pdfClear">清空列表</button><button id="pdfStart" class="primary" disabled>开始导入</button><button id="pdfStop" hidden>停止导入</button></div>
+</dialog>
 <dialog id="importer">
 <div class="row"><h2>批量导入</h2><button class="close">关闭</button></div>
 <p>请选择下载器导出的文章文件夹，避免选择拾页程序目录或「文章库」。同名 HTML 和 Markdown 会配对，重复文章将跳过。</p>
@@ -110,6 +123,7 @@
 <p>在 <a href="https://github.com/qiye45/wechatDownload/releases/tag/5.0" target="_blank" rel="noreferrer">wechatDownload 发布页 ↗</a> 查看下载说明。将一篇文章链接粘贴到下载器，获取公众号 ID，按提示在微信中操作，按时间或关键词筛选，保存 HTML、Markdown 和图片。登录凭据请勿分享。</p>
 <h3>02　存档与编辑</h3>
 <p>误导入时，在左侧筛选后点「批量清除」，勾选文章并确认移入回收站。需要找回时，点「批量清除 → 回收站」，勾选后恢复。原文件和图片会保留。</p>
+<p>「删除页面」会永久删除当前文章在本机文章库中的整个文件夹，无法从回收站恢复。导入来源和共享图片库会保留。</p>
 <p>按公众号选择导出文件夹。仅有 HTML 时自动生成 Markdown。原件、初稿、编辑稿和图片保存在启动文件旁的「文章库」目录，请整目录备份。清理前可逐条确认，原件保留。</p>
 <p>点「打开图片路径」可查看按正文顺序从 01 编号的图片。已去水印时只显示处理过的图片，未去水印时显示编辑稿中的全部本地图片。</p>
 <h3>03　选择排版方式</h3>
@@ -138,9 +152,10 @@
         <div><small>处理前</small><canvas id="wmBefore"></canvas></div>
         <div><small>处理后</small><canvas id="wmAfter"></canvas></div>
       </div>
-      <div class="row"><label for="wmMethod">处理方式</label><select id="wmMethod"><option value="repair">邻近底色修复 · 浅色表格和试卷</option><option value="gray">清除浅灰色 · 仅限白底</option><option value="white">整块填白 · 覆盖选区内容</option></select></div>
+      <div class="row"><label for="wmMethod">处理方式</label><select id="wmMethod"><option value="repair">邻近底色修复 · 浅色表格和试卷</option><option value="gray">清除浅灰色 · 仅限白底</option><option value="red">斜向红印 · 浙江选考技术</option><option value="white">整块填白 · 覆盖选区内容</option></select></div>
       <label id="wmOriginalOption" hidden><input type="checkbox" id="wmOriginal" checked> 从原图重做，替换之前的处理结果</label>
       <label id="wmRange">亮度下限 <output id="wmValue">145</output> · 调高可保护更多文字<input type="range" id="wmThreshold" min="60" max="220" value="145"></label>
+      <small id="wmRedHint" hidden>自动定位试卷斜向浅红印，无需框选。可全选，自动跳过不匹配的图片。请核对彩色插图。</small>
       <div class="row"><strong id="wmCount">选择图片</strong><div><button id="wmSingle">仅当前</button> <button id="wmAll">全选</button></div></div>
       <div id="wmPages" aria-label="选择要处理的图片"></div>
       <small>点击编号预览。请尽量只框水印，避开浅色正文、插图和复杂纹理。</small>

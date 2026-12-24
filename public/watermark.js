@@ -9,9 +9,11 @@
   const inputSrc=src=>$('wmOriginal').checked&&current.imageSources?.[src]||src
   let pages=[],index=0,photo,area,anchor,request=0,running=false
   const selected=()=>pages.filter(p=>p.checked)
+  const redMode=()=>$('wmMethod').value==='red'
   const note='原图保留。处理后点「打开图片路径」查看从 01 编号的图片。'
   function bounds(img){
     const w=img.naturalWidth,h=img.naturalHeight
+    if(redMode())return {x:0,y:0,width:w,height:h}
     const box=area||(w>h?landscape:preset)
     const x=Math.min(w-1,Math.round(w*box.x0)),y=Math.min(h-1,Math.round(h*box.y0))
     return {x,y,width:Math.max(1,Math.round(w*box.x1)-x),height:Math.max(1,Math.round(h*box.y1)-y)}
@@ -61,7 +63,38 @@
     }
     ctx.putImageData(patch,left,top,x-left,y-top,w,h)
   }
+  // The diagonal stays fixed relative to paper width, even on cropped pages.
+  function cleanRed(ctx,w,h){
+    const image=ctx.getImageData(0,0,w,h),d=image.data
+    const start=Math.round(1.23*w),end=Math.round(1.44*w)
+    let inside=0,outside=0
+    for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
+      const r=d[i],g=d[i+1],b=d[i+2]
+      if(r<150||r-g<20||r-b<15||Math.abs(g-b)>18)continue
+      if(x+y>=start&&x+y<=end)inside++
+      else outside++
+    }
+    if(inside<w*w*.0008||outside>inside*.12)return false
+    for(let y=0;y<h;y++)for(let x=Math.max(0,start-y);x<Math.min(w,end-y+1);x++){
+      const i=(y*w+x)*4,r=d[i],g=d[i+1],b=d[i+2],red=r-(g+b)/2
+      if(red<4||red>76||Math.abs(g-b)>18||d[i+3]!==255)continue
+      // Red ink darkens green and blue most. Recover paper from red,
+      // retaining the luminance of black type under the translucent ink.
+      let value=Math.max(0,r-red*(255-r)/180)
+      if(r>=179){
+        let nearInk=false
+        for(let dy=-2;dy<=2&&!nearInk;dy++)for(let dx=-2;dx<=2;dx++){
+          if(d[i+4*(dy*w+dx)]<158){nearInk=true;break}
+        }
+        value=nearInk?Math.min(255,value+red*.48):255
+      }
+      d[i]=d[i+1]=d[i+2]=value
+    }
+    ctx.putImageData(image,0,0)
+    return true
+  }
   function clean(ctx,x,y,w,h){
+    if(redMode())return cleanRed(ctx,w,h)
     if($('wmMethod').value==='white'){
       ctx.fillStyle='#fff'
       ctx.fillRect(x,y,w,h)
@@ -77,10 +110,27 @@
     ctx.putImageData(data,x,y)
   }
   function draw(){
+    $('wmRange').hidden=redMode()||$('wmMethod').value==='white'
+    $('wmPreset').hidden=redMode()
+    $('wmRedHint').hidden=!redMode()
     if(!photo)return
     const {x,y,width,height}=bounds(photo),ctx=canvas.getContext('2d')
     ctx.clearRect(0,0,canvas.width,canvas.height)
     ctx.drawImage(photo,0,0)
+    if(redMode()){
+      const matched=cleanRed(ctx,width,height)
+      const size=Math.min(360,width,height)
+      const left=Math.min(width-size,Math.round(width*.67))
+      const top=Math.max(0,Math.min(height-size,Math.round(width*1.34-left-size)))
+      for(const id of ['wmBefore','wmAfter']){
+        const crop=$(id)
+        crop.width=crop.height=size
+        crop.getContext('2d').drawImage(id==='wmBefore'?photo:canvas,-left,-top)
+      }
+      status.textContent=matched?'左侧为处理后预览，原图保留。':'未检测到匹配的斜向红印，将跳过此图。'
+      return
+    }
+    status.textContent=note
     ctx.lineWidth=Math.max(1,2*canvas.width/canvas.clientWidth)
     ctx.fillStyle='rgba(4,126,85,0.12)'
     ctx.strokeStyle='#087953'
@@ -97,7 +147,6 @@
       if(id==='wmAfter')clean(c,x-left,y-top,width,height)
     }
     $('wmValue').value=$('wmThreshold').value
-    $('wmRange').hidden=$('wmMethod').value==='white'
   }
   async function load(src){
     const img=new Image()
@@ -151,7 +200,7 @@
     return {x:clamp((e.clientX-r.left)/r.width),y:clamp((e.clientY-r.top)/r.height)}
   }
   canvas.onpointerdown=e=>{
-    if(!photo||running||e.button!==0||!e.isPrimary)return
+    if(!photo||running||redMode()||e.button!==0||!e.isPrimary)return
     canvas.setPointerCapture(e.pointerId)
     anchor=point(e)
   }
@@ -216,7 +265,7 @@
     const ctx=c.getContext('2d')
     ctx.drawImage(img,0,0)
     const {x,y,width,height}=bounds(img)
-    clean(ctx,x,y,width,height)
+    if(clean(ctx,x,y,width,height)===false)return null
     const png=await new Promise(resolve=>c.toBlob(resolve,'image/png'))
     c.width=1
     if(!png||png.size>24*1024*1024)throw Error('图片生成失败或超过 24 MB')
@@ -236,7 +285,7 @@
       for(const [i,{src}] of picks.entries()){
         status.textContent='正在处理 '+(i+1)+' / '+picks.length+' 张…'
         if(outputs.has(src))continue
-        const result=restore?sources[src]||src:await output(await load(inputSrc(src)))
+        const result=restore?sources[src]||src:(await output(await load(inputSrc(src))))||src
         outputs.set(src,result)
         if(!restore&&result!==src)sources[result]=sources[src]||src
       }
@@ -247,7 +296,7 @@
         draft=draft.slice(0,start)+result+draft.slice(end)
         changedCount++
       }
-      if(!changedCount){status.textContent='所选图片没有变化，请检查选区和阈值。';return}
+      if(!changedCount){status.textContent=redMode()&&!restore?'所选图片未检测到匹配的斜向红印。':'所选图片没有变化，请检查选区和阈值。';return}
       current.imageSources=sources
       replaceDraft(draft,false)
       const saved=await flush()

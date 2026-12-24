@@ -54,7 +54,9 @@ nav p{text-align:center;padding:22px;color:var(--muted)}
 .heading{padding:16px 22px 11px;background:white;border-bottom:1px solid var(--line)}
 .heading h1,#meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .heading .row+.row{margin-top:5px}
-#saved{margin-left:auto;white-space:nowrap}
+#deleteArticle{margin-left:auto;flex:none;color:#ac4033;border-color:#ecc9c4;font-size:12px;padding:3px 10px}
+#deleteArticle:hover{background:#fff1ef;border-color:#ac4033}
+#saved{white-space:nowrap}
 #status{font-size:12px;background:#eff7f3;color:var(--green);padding:4px}
 .split{flex:1;min-height:0;align-items:stretch;padding:14px 18px;gap:14px}
 article{flex:1;min-width:0;display:flex;flex-direction:column;background:white;border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -99,6 +101,13 @@ dialog textarea{height:110px;resize:vertical}
 #movePicked.danger{background:#ac4033;border-color:#ac4033;color:white}
 #movePicked.danger:hover{background:#92352b}
 .drop{border:1px dashed #a7c5b8;background:#f4faf7;border-radius:9px;text-align:center;padding:24px 0}
+#pdfList,#pdfProgress{max-height:22vh;overflow:auto;white-space:pre-wrap}
+#pdfList .row{padding:6px 0;border-bottom:1px solid var(--line);gap:5px}
+#pdfList span{flex:1;overflow-wrap:anywhere;font-size:13px}
+#pdfList button{padding:2px 7px}
+#pdfMode{margin-left:12px}
+#pdfProgress{color:var(--green)}
+@media(max-width:540px){header #help{display:none}header .tools{gap:4px}header button{padding:6px}}
 #progress,#candidates{max-height:32vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 #candidates img{width:88px;vertical-align:middle}
 #toast{position:fixed;bottom:82px;left:50%;transform:translateX(-50%);background:#183a32;color:white;padding:12px 19px;border-radius:8px;max-width:90%}

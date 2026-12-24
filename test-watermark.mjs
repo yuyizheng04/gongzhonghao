@@ -39,7 +39,10 @@ try{
         c.width=w;c.height=Math.round(w*1.414)
         const ctx=c.getContext('2d')
         ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height)
+        ctx.fillStyle='#edbaba';ctx.fillRect(18,18,8,8)
         if(w===695){
+          ctx.fillRect(450,450,35,30)
+          ctx.fillStyle='#352020';ctx.fillRect(460,460,5,5)
           ctx.fillStyle='#f7ede5'
           ctx.fillRect(0,Math.round(c.height*.95),Math.round(w*.979),Math.round(c.height*.035))
         }
@@ -213,6 +216,24 @@ try{
   await page.waitForSelector('#wm',{state:'hidden'})
   await verifyPreview()
   assert.equal(await page.inputValue('#draft'),initial)
+  if(!id){
+    await click('#watermark')
+    await ready()
+    await page.selectOption('#wmMethod','red')
+    await click('#wmAll')
+    const samples=await page.locator('#wmCanvas').evaluate(canvas=>{
+      const ctx=canvas.getContext('2d')
+      return [[455,455],[462,462],[20,20]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data))
+    })
+    assert.deepEqual(samples[0],[255,255,255,255])
+    assert.ok(samples[1][0]<60)
+    assert.deepEqual(samples[2],[237,186,186,255])
+    await click('#wmApply')
+    await page.waitForSelector('#wm',{state:'hidden'})
+    const rows=(await page.inputValue('#draft')).split('\n')
+    assert.notEqual(rows[0],initial.split('\n')[0])
+    assert.equal(rows[2],initial.split('\n')[2])
+  }
   console.log('PASS')
 }finally{
   await browser?.close()
